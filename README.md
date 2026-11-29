@@ -1,0 +1,63 @@
+# Cove TV
+
+Cove TV is a small, offline Android TV home-screen replacement for the TCL
+50P7L. It lists installed TV/launcher apps, opens them with the remote, and
+lets you pin or unpin apps with a long press on OK. Favorites are saved locally
+on the TV.
+
+The launcher does not need network access and does not disable, remove, or
+modify any factory apps or background services. Keep the existing Google TV
+launcher installed so it remains available as a fallback.
+
+## Build and install
+
+With JDK 17 and Android SDK Platform 35 / Build Tools 35.0.0 installed, build
+the debug APK from this directory:
+
+```powershell
+.\gradlew.bat assembleDebug
+```
+
+Install it over ADB:
+
+```powershell
+adb connect 192.168.1.172:5555
+adb install -r .\app\build\outputs\apk\debug\app-debug.apk
+```
+
+Press Home on the TV and select **Cove TV** to try it. To restore the original
+home screen over ADB, run:
+
+```powershell
+adb shell cmd package set-home-activity com.google.android.apps.tv.launcherx/.home.HomeActivity
+```
+
+## Preview on a laptop
+
+Use the Android TV emulator included with Android Studio:
+
+1. In Android Studio, open **Tools > Device Manager** and create a virtual
+   device from the **TV** category. Download its suggested Android TV system
+   image if prompted, then start the virtual device.
+2. Open this project in Android Studio, select the running emulator as the
+   target device, then click **Run** to build and launch the app. Alternatively,
+   from this project directory with JDK 17 configured, install it with:
+
+   ```powershell
+   .\gradlew.bat installDebug
+   ```
+
+3. Open **Cove TV** from the emulator's app list. Use the keyboard arrow keys
+   to navigate and Enter to select. The emulator's installed apps appear in
+   the launcher; pinning works with a long press on Enter.
+
+## Remote controls
+
+- Select **Profiles** in the top-left corner to open Google TV, then choose a
+  profile there. Press Home to return to Cove TV.
+- D-pad: move between app cards.
+- OK: open the focused app.
+- Hold OK: pin or unpin the app.
+
+The launcher only queries apps exposed as Android TV or standard launcher
+activities. It does not collect usage data or contact a server.
