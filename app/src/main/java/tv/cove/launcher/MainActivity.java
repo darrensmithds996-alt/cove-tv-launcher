@@ -1,6 +1,7 @@
 package tv.cove.launcher;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -11,9 +12,8 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -27,19 +27,22 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.text.Collator;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
-import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.TreeMap;
 
 public class MainActivity extends Activity {
     private static final String PREFERENCES = "cove_preferences";
     private static final String FAVORITES_KEY = "favorites";
+    private static final String FAVORITES_ORDER_KEY = "favorites_order";
+    private static final String ALL_APPS_ORDER_KEY = "all_apps_order";
+    private static final String PROFILE_PICKER_ACTION =
+            "com.google.android.gms.account.ProfilePickerDelegation";
+    private static final String GOOGLE_TV_PACKAGE = "com.google.android.apps.tv.launcherx";
     private static final int COLOR_BACKGROUND = Color.rgb(11, 17, 24);
     private static final int COLOR_CARD = Color.rgb(24, 34, 46);
     private static final int COLOR_CARD_FOCUSED = Color.rgb(28, 54, 72);
@@ -47,20 +50,7 @@ public class MainActivity extends Activity {
     private static final int COLOR_MUTED = Color.rgb(157, 174, 191);
     private static final int COLOR_ACCENT = Color.rgb(114, 226, 194);
 
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Runnable clockUpdater = new Runnable() {
-        @Override
-        public void run() {
-            if (clockView != null) {
-                clockView.setText(new SimpleDateFormat(
-                        "EEE, d MMM  |  h:mm a", Locale.getDefault()).format(new Date()));
-                handler.postDelayed(this, 60_000);
-            }
-        }
-    };
-
     private LinearLayout content;
-    private TextView clockView;
     private Set<String> favorites;
 
     @Override
@@ -78,20 +68,6 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         renderHome(null);
-        handler.removeCallbacks(clockUpdater);
-        handler.post(clockUpdater);
-    }
-
-    @Override
-    protected void onPause() {
-        handler.removeCallbacks(clockUpdater);
-        super.onPause();
-    }
-
-    @Override
-    protected void onDestroy() {
-        handler.removeCallbacks(clockUpdater);
-        super.onDestroy();
     }
 
     private void renderHome(String focusPackage) {
@@ -102,61 +78,32 @@ public class MainActivity extends Activity {
         }
         favorites.retainAll(installedPackages);
         saveFavorites();
+        applySavedOrder(apps, ALL_APPS_ORDER_KEY);
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(COLOR_BACKGROUND);
-        page.setPadding(dp(56), dp(28), dp(56), dp(24));
+        page.setPadding(dp(48), dp(24), dp(48), dp(24));
 
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
         TextView profilesButton = text("Profiles", 14, COLOR_TEXT, true);
         profilesButton.setGravity(Gravity.CENTER);
         profilesButton.setPadding(dp(16), dp(10), dp(16), dp(10));
         profilesButton.setFocusable(true);
         profilesButton.setClickable(true);
-        profilesButton.setContentDescription("Open Google TV to switch profiles");
+        profilesButton.setContentDescription("Open profile selector");
         profilesButton.setBackground(cardBackground(false));
         profilesButton.setOnFocusChangeListener((view, hasFocus) ->
                 view.setBackground(cardBackground(hasFocus)));
-        profilesButton.setOnClickListener(view -> openGoogleTvHome());
+        profilesButton.setOnClickListener(view -> openProfilePicker());
         LinearLayout.LayoutParams profilesParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
-        profilesParams.rightMargin = dp(20);
-        header.addView(profilesButton, profilesParams);
-
-        TextView brand = new TextView(this);
-        brand.setText("C O V E");
-        brand.setTextColor(COLOR_ACCENT);
-        brand.setTextSize(15);
-        brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        header.addView(brand, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-
-        clockView = new TextView(this);
-        clockView.setTextColor(COLOR_MUTED);
-        clockView.setTextSize(14);
-        header.addView(clockView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        page.addView(header);
-
-        TextView title = text("Your TV, your way", 34, COLOR_TEXT, true);
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        titleParams.topMargin = dp(34);
-        page.addView(title, titleParams);
-
-        TextView subtitle = text("A quieter home for the apps you actually use.", 16, COLOR_MUTED, false);
-        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        subtitleParams.topMargin = dp(8);
-        page.addView(subtitle, subtitleParams);
+        page.addView(profilesButton, profilesParams);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(false);
         LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
-        scrollParams.topMargin = dp(30);
+        scrollParams.topMargin = dp(20);
         page.addView(scroll, scrollParams);
 
         content = new LinearLayout(this);
@@ -164,58 +111,51 @@ public class MainActivity extends Activity {
         scroll.addView(content, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        List<AppEntry> pinnedApps = new ArrayList<>();
+        List<AppEntry> favoriteApps = new ArrayList<>();
         for (AppEntry app : apps) {
             if (favorites.contains(app.packageName)) {
-                pinnedApps.add(app);
+                favoriteApps.add(app);
             }
         }
-
-        addSectionTitle("PINNED APPS", "Hold OK on an app to pin or unpin it.");
-        if (pinnedApps.isEmpty()) {
-            TextView empty = text("Your pinned apps will appear here.", 15, COLOR_MUTED, false);
-            LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            emptyParams.topMargin = dp(10);
-            content.addView(empty, emptyParams);
-        } else {
-            addHorizontalApps(pinnedApps, focusPackage);
+        String favoriteFocus = focusPackage != null && favorites.contains(focusPackage)
+                ? focusPackage : null;
+        if (!favoriteApps.isEmpty()) {
+            addSectionTitle("FAVORITES");
+            applySavedOrder(favoriteApps, FAVORITES_ORDER_KEY);
+            addHorizontalApps(favoriteApps, favoriteFocus);
         }
 
-        addSectionTitle("ALL APPS", apps.isEmpty()
-                ? "No TV apps were found on this device."
-                : "Select an app to open it. Hold OK to pin it above.");
-        addAppGrid(apps, focusPackage);
+        addSectionTitle("ALL APPS");
+        if (apps.isEmpty()) {
+            TextView empty = text("No apps found.", 15, COLOR_MUTED, false);
+            content.addView(empty);
+        } else {
+            addAppGrid(apps, favoriteFocus == null ? focusPackage : null);
+        }
 
         setContentView(page);
     }
 
-    private void openGoogleTvHome() {
-        Intent home = new Intent(Intent.ACTION_MAIN);
-        home.setComponent(new ComponentName(
-                "com.google.android.apps.tv.launcherx",
-                "com.google.android.apps.tv.launcherx.home.HomeActivity"));
+    private void openProfilePicker() {
+        Intent picker = new Intent(PROFILE_PICKER_ACTION);
+        picker.setComponent(new ComponentName(
+                GOOGLE_TV_PACKAGE,
+                GOOGLE_TV_PACKAGE + ".profile.chooser.ProfileChooserActivity"));
         try {
-            startActivity(home);
+            startActivity(picker);
         } catch (android.content.ActivityNotFoundException exception) {
-            Toast.makeText(this, "Google TV profile switching is unavailable on this device.",
+            Toast.makeText(this, "The profile selector is unavailable on this device.",
                     Toast.LENGTH_LONG).show();
         }
     }
 
-    private void addSectionTitle(String title, String subtitle) {
+    private void addSectionTitle(String title) {
         TextView heading = text(title, 14, COLOR_ACCENT, true);
-        LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        headingParams.topMargin = dp(8);
-        content.addView(heading, headingParams);
-
-        TextView helper = text(subtitle, 13, COLOR_MUTED, false);
-        LinearLayout.LayoutParams helperParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        helperParams.topMargin = dp(5);
-        helperParams.bottomMargin = dp(12);
-        content.addView(helper, helperParams);
+        params.topMargin = dp(8);
+        params.bottomMargin = dp(12);
+        content.addView(heading, params);
     }
 
     private void addHorizontalApps(List<AppEntry> apps, String focusPackage) {
@@ -229,18 +169,14 @@ public class MainActivity extends Activity {
         horizontal.addView(row);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.bottomMargin = dp(24);
+        params.bottomMargin = dp(20);
         content.addView(horizontal, params);
     }
 
     private void addAppGrid(List<AppEntry> apps, String focusPackage) {
-        if (apps.isEmpty()) {
-            return;
-        }
-
         DisplayMetrics metrics = getResources().getDisplayMetrics();
         int screenWidthDp = Math.round(metrics.widthPixels / metrics.density);
-        int columns = Math.max(3, (screenWidthDp - 112) / 210);
+        int columns = Math.max(3, (screenWidthDp - 96) / 210);
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
 
@@ -256,9 +192,8 @@ public class MainActivity extends Activity {
             itemCount++;
         }
 
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        content.addView(grid, params);
+        content.addView(grid, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     private LinearLayout.LayoutParams cardLayoutParams() {
@@ -276,19 +211,43 @@ public class MainActivity extends Activity {
         card.setClickable(true);
         card.setBackground(cardBackground(false));
         card.setContentDescription(app.label
-                + (favorites.contains(app.packageName) ? ", pinned" : ""));
+                + (favorites.contains(app.packageName) ? ", favorite" : ""));
         card.setOnFocusChangeListener((view, hasFocus) ->
                 view.setBackground(cardBackground(hasFocus)));
         card.setOnClickListener(view -> launchApp(app));
+        boolean[] selectKeyDown = {false};
+        boolean[] menuOpenedFromKey = {false};
         card.setOnLongClickListener(view -> {
-            toggleFavorite(app);
+            if (!menuOpenedFromKey[0]) {
+                menuOpenedFromKey[0] = selectKeyDown[0];
+                showAppMenu(app);
+            }
             return true;
         });
+
         card.setOnKeyListener((view, keyCode, event) -> {
-            if (event.getAction() == KeyEvent.ACTION_DOWN
-                    && (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_INFO)) {
-                toggleFavorite(app);
-                return true;
+            if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_INFO) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    showAppMenu(app);
+                    return true;
+                }
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    selectKeyDown[0] = true;
+                    if (event.isLongPress() || event.getRepeatCount() > 0) {
+                        if (!menuOpenedFromKey[0]) {
+                            menuOpenedFromKey[0] = true;
+                            showAppMenu(app);
+                        }
+                        return true;
+                    }
+                } else if (event.getAction() == KeyEvent.ACTION_UP) {
+                    boolean menuWasOpened = menuOpenedFromKey[0];
+                    selectKeyDown[0] = false;
+                    menuOpenedFromKey[0] = false;
+                    return menuWasOpened;
+                }
             }
             return false;
         });
@@ -311,6 +270,138 @@ public class MainActivity extends Activity {
             card.post(card::requestFocus);
         }
         return card;
+    }
+
+    private void showAppMenu(AppEntry app) {
+        List<String> options = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        addMenuOption(options, actions, "Open", () -> launchApp(app));
+        addMenuOption(options, actions,
+                favorites.contains(app.packageName)
+                        ? "Remove from Favorites" : "Add to Favorites",
+                () -> toggleFavorite(app));
+        addMenuOption(options, actions, "Move to top of All Apps",
+                () -> movePackageTo(app, ALL_APPS_ORDER_KEY, true));
+        addMenuOption(options, actions, "Move earlier in All Apps",
+                () -> movePackage(app, ALL_APPS_ORDER_KEY, -1));
+        addMenuOption(options, actions, "Move later in All Apps",
+                () -> movePackage(app, ALL_APPS_ORDER_KEY, 1));
+        addMenuOption(options, actions, "Move to bottom of All Apps",
+                () -> movePackageTo(app, ALL_APPS_ORDER_KEY, false));
+        if (favorites.contains(app.packageName)) {
+            addMenuOption(options, actions, "Move to top of Favorites",
+                    () -> movePackageTo(app, FAVORITES_ORDER_KEY, true));
+            addMenuOption(options, actions, "Move earlier in Favorites",
+                    () -> movePackage(app, FAVORITES_ORDER_KEY, -1));
+            addMenuOption(options, actions, "Move later in Favorites",
+                    () -> movePackage(app, FAVORITES_ORDER_KEY, 1));
+            addMenuOption(options, actions, "Move to bottom of Favorites",
+                    () -> movePackageTo(app, FAVORITES_ORDER_KEY, false));
+        }
+        addMenuOption(options, actions, "App info", () -> openAppInfo(app));
+
+        new AlertDialog.Builder(this)
+                .setTitle(app.label)
+                .setItems(options.toArray(new String[0]),
+                        (dialog, which) -> actions.get(which).run())
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void addMenuOption(
+            List<String> options, List<Runnable> actions, String label, Runnable action) {
+        options.add(label);
+        actions.add(action);
+    }
+
+    private void movePackage(AppEntry app, String orderKey, int direction) {
+        List<String> order = getPackageOrder(orderKey);
+        int current = order.indexOf(app.packageName);
+        int target = current + direction;
+        if (current < 0 || target < 0 || target >= order.size()) {
+            return;
+        }
+        Collections.swap(order, current, target);
+        savePackageOrder(orderKey, order);
+        renderHome(app.packageName);
+    }
+
+    private void movePackageTo(AppEntry app, String orderKey, boolean first) {
+        List<String> order = getPackageOrder(orderKey);
+        int current = order.indexOf(app.packageName);
+        if (current < 0 || order.size() < 2) {
+            return;
+        }
+        order.remove(current);
+        order.add(first ? 0 : order.size(), app.packageName);
+        savePackageOrder(orderKey, order);
+        renderHome(app.packageName);
+    }
+
+    private List<String> getPackageOrder(String orderKey) {
+        List<AppEntry> apps = loadApps();
+        applySavedOrder(apps, ALL_APPS_ORDER_KEY);
+        if (FAVORITES_ORDER_KEY.equals(orderKey)) {
+            List<AppEntry> favoriteApps = new ArrayList<>();
+            for (AppEntry app : apps) {
+                if (favorites.contains(app.packageName)) {
+                    favoriteApps.add(app);
+                }
+            }
+            applySavedOrder(favoriteApps, FAVORITES_ORDER_KEY);
+            apps = favoriteApps;
+        }
+
+        List<String> order = new ArrayList<>();
+        for (AppEntry app : apps) {
+            order.add(app.packageName);
+        }
+        return order;
+    }
+
+    private void applySavedOrder(List<AppEntry> apps, String orderKey) {
+        List<String> savedOrder = readPackageOrder(orderKey);
+        TreeMap<String, AppEntry> remaining = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (AppEntry app : apps) {
+            remaining.put(app.packageName, app);
+        }
+
+        List<AppEntry> ordered = new ArrayList<>();
+        List<String> normalizedOrder = new ArrayList<>();
+        for (String packageName : savedOrder) {
+            AppEntry app = remaining.remove(packageName);
+            if (app != null) {
+                ordered.add(app);
+                normalizedOrder.add(packageName);
+            }
+        }
+        for (AppEntry app : apps) {
+            if (remaining.remove(app.packageName) != null) {
+                ordered.add(app);
+                normalizedOrder.add(app.packageName);
+            }
+        }
+        apps.clear();
+        apps.addAll(ordered);
+        savePackageOrder(orderKey, normalizedOrder);
+    }
+
+    private List<String> readPackageOrder(String orderKey) {
+        String serialized = getPreferences(MODE_PRIVATE).getString(orderKey, "");
+        if (serialized.isEmpty()) {
+            return new ArrayList<>();
+        }
+        return new ArrayList<>(Arrays.asList(serialized.split("\\|")));
+    }
+
+    private void savePackageOrder(String orderKey, List<String> packageNames) {
+        SharedPreferences.Editor editor = getPreferences(MODE_PRIVATE).edit();
+        if (packageNames.isEmpty()) {
+            editor.remove(orderKey);
+        } else {
+            editor.putString(orderKey, String.join("|", packageNames));
+        }
+        editor.apply();
     }
 
     private GradientDrawable cardBackground(boolean focused) {
@@ -371,20 +462,31 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void openAppInfo(AppEntry app) {
+        Intent appInfo = new Intent(
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + app.packageName));
+        try {
+            startActivity(appInfo);
+        } catch (android.content.ActivityNotFoundException exception) {
+            Toast.makeText(this, "App info is unavailable for " + app.label,
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void toggleFavorite(AppEntry app) {
-        String focusedPackage = app.packageName;
-        boolean pinned;
-        if (favorites.contains(app.packageName)) {
-            favorites.remove(app.packageName);
-            pinned = false;
+        List<String> favoriteOrder = readPackageOrder(FAVORITES_ORDER_KEY);
+        if (favorites.remove(app.packageName)) {
+            favoriteOrder.remove(app.packageName);
         } else {
             favorites.add(app.packageName);
-            pinned = true;
+            if (!favoriteOrder.contains(app.packageName)) {
+                favoriteOrder.add(app.packageName);
+            }
         }
         saveFavorites();
-        Toast.makeText(this, pinned ? "Pinned " + app.label : "Unpinned " + app.label,
-                Toast.LENGTH_SHORT).show();
-        renderHome(focusedPackage);
+        savePackageOrder(FAVORITES_ORDER_KEY, favoriteOrder);
+        renderHome(app.packageName);
     }
 
     private void saveFavorites() {

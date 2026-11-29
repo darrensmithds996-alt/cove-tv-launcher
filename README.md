@@ -1,9 +1,9 @@
 # Cove TV
 
 Cove TV is a small, offline Android TV home-screen replacement for the TCL
-50P7L. It lists installed TV/launcher apps, opens them with the remote, and
-lets you pin or unpin apps with a long press on OK. Favorites are saved locally
-on the TV.
+50P7L. It shows a Favorites row and an All Apps grid, opens apps with the
+remote, and lets you manage favorites and app order from each app's options
+menu. Favorites and ordering are saved locally on the TV.
 
 The launcher does not need network access and does not disable, remove, or
 modify any factory apps or background services. Keep the existing Google TV
@@ -48,16 +48,18 @@ Use the Android TV emulator included with Android Studio:
    ```
 
 3. Open **Cove TV** from the emulator's app list. Use the keyboard arrow keys
-   to navigate and Enter to select. The emulator's installed apps appear in
-   the launcher; pinning works with a long press on Enter.
+   to navigate and Enter to select. Hold Enter on an app to open its options.
 
 ## Remote controls
 
-- Select **Profiles** in the top-left corner to open Google TV, then choose a
-  profile there. Press Home to return to Cove TV.
+- Select **Profiles** in the top-left corner to open Google TV's account
+  chooser.
 - D-pad: move between app cards.
 - OK: open the focused app.
-- Hold OK: pin or unpin the app.
+- Hold OK: open the app options, including favorites, ordering, and app info.
+- In the options menu, move apps earlier/later or to either end of the All Apps
+  grid. Favorite apps also have separate ordering controls for the Favorites
+  row.
 
 The launcher only queries apps exposed as Android TV or standard launcher
 activities. It does not collect usage data or contact a server.
